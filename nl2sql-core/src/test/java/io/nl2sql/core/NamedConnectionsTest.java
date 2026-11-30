@@ -22,8 +22,8 @@ class NamedConnectionsTest {
     private Path db(String file, String table) throws Exception {
         Path p = dir.resolve(file);
         try (Connection c = DriverManager.getConnection("jdbc:sqlite:" + p); Statement st = c.createStatement()) {
-            st.execute("CREATE TABLE " + table + " (id INTEGER PRIMARY KEY, label TEXT)");
-            st.execute("INSERT INTO " + table + " VALUES (1, 'a'), (2, 'b')");
+            st.execute("CREATE TABLE IF NOT EXISTS " + table + " (id INTEGER PRIMARY KEY, label TEXT)");
+            st.execute("INSERT OR IGNORE INTO " + table + " VALUES (1, 'a'), (2, 'b')");
         }
         return p;
     }
