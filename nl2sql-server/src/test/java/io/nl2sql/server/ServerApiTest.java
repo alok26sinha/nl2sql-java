@@ -39,6 +39,11 @@ class ServerApiTest {
             st.execute("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL, qty INTEGER NOT NULL)");
             st.execute("INSERT INTO items VALUES (1,'bolt',40),(2,'nut',75),(3,'washer',12)");
         }
+        Path uatDb = dir.resolve("uat.db");
+        try (Connection c = DriverManager.getConnection("jdbc:sqlite:" + uatDb); Statement st = c.createStatement()) {
+            st.execute("CREATE TABLE bins (id INTEGER PRIMARY KEY, code TEXT NOT NULL)");
+            st.execute("INSERT INTO bins VALUES (1,'A-01'),(2,'A-02')");
+        }
         llm = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         llm.createContext("/", ex -> {
             ex.getRequestBody().readAllBytes();
@@ -66,7 +71,12 @@ class ServerApiTest {
                 "--nl2sql.llm.base-url=http://127.0.0.1:" + llm.getAddress().getPort() + "/v1",
                 "--nl2sql.llm.api-key=test",
                 "--nl2sql.examples-path=" + dir.resolve("examples.json"),
-                "--nl2sql.server.api-key=secret-key");
+                "--nl2sql.server.api-key=secret-key",
+                // a second, named connection; the top-level nl2sql.db stays the default
+                "--nl2sql.connections.uat.name=UAT",
+                "--nl2sql.connections.uat.environment=uat",
+                "--nl2sql.connections.uat.db.type=sqlite",
+                "--nl2sql.connections.uat.db.name=" + uatDb);
         base = "http://127.0.0.1:" + app.getEnvironment().getProperty("local.server.port");
     }
 
@@ -136,5 +146,67 @@ class ServerApiTest {
         assertThat(props).containsEntry("nl2sql.db.type", "postgres").containsEntry("server.port", "9000").hasSize(2);
         assertThat(EnvironmentMapping.toProperties(Map.of("NL2SQL_DB_SSH_HOST", "bastion", "NL2SQL_DB_SSH_PRIVATE_KEY", "~/.ssh/id")))
                 .containsEntry("nl2sql.db.ssh.host", "bastion").containsEntry("nl2sql.db.ssh.private-key", "~/.ssh/id");
+    }
+
+    static HttpResponse<String> call(String method, String path, String body, String key, String connectionHeader) throws Exception {
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + path))
+                .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body))
+                .header("X-API-Key", key)
+                .header("X-NL2SQL-Connection", connectionHeader);
+        if (body != null) b.header("Content-Type", "application/json");
+        return http.send(b.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void namedConnections() throws Exception {
+        HttpResponse<String> list = call("GET", "/v1/connections", null, "secret-key");
+        assertThat(list.statusCode()).isEqualTo(200);
+        assertThat(list.body()).contains("\"default\":null").contains("\"id\":\"uat\"").contains("\"name\":\"UAT\"")
+                .contains("\"environment\":\"uat\"");
+
+        // default: the top-level database
+        HttpResponse<String> info = call("GET", "/v1/info", null, "secret-key");
+        assertThat(info.body()).contains("\"tables\":1").contains("\"connection\":null");
+        // by query parameter (id or name) and by header
+        HttpResponse<String> uat = call("GET", "/v1/info?connection=UAT", null, "secret-key");
+        assertThat(uat.statusCode()).isEqualTo(200);
+        assertThat(uat.body()).contains("uat.db").contains("\"id\":\"uat\"");
+        assertThat(call("GET", "/v1/schema", null, "secret-key", "uat").body()).contains("bins").doesNotContain("items");
+        assertThat(call("GET", "/v1/schema", null, "secret-key").body()).contains("items").doesNotContain("bins");
+
+        String saved = nextSql;
+        try {
+            nextSql = "SELECT code FROM bins ORDER BY id";
+            HttpResponse<String> r = call("POST", "/v1/ask?connection=uat", "{\"question\":\"bin codes\"}", "secret-key");
+            assertThat(r.statusCode()).isEqualTo(200);
+            assertThat(r.body()).contains("A-01").contains("A-02");
+        } finally {
+            nextSql = saved;
+        }
+
+        HttpResponse<String> unknown = call("GET", "/v1/info?connection=prod", null, "secret-key");
+        assertThat(unknown.statusCode()).isEqualTo(404);
+        assertThat(unknown.body()).contains("No connection called 'prod'").contains("uat");
+    }
+
+    @Test
+    void connectionEnvironmentVariables() {
+        Map<String, String> props = EnvironmentMapping.toProperties(Map.of(
+                "NL2SQL_CONNECTION", "uat",
+                "NL2SQL_CONNECTIONS_UAT_NAME", "UAT",
+                "NL2SQL_CONNECTIONS_UAT_ENVIRONMENT", "uat",
+                "NL2SQL_CONNECTIONS_UAT_DB_HOST", "uat-db",
+                "NL2SQL_CONNECTIONS_UAT_DB_SSH_HOST", "bastion",
+                "NL2SQL_CONNECTIONS_UAT_DB_SSH_PRIVATE_KEY", "~/.ssh/id",
+                "NL2SQL_CONNECTIONS_EU_PROD_DB_TYPE", "postgres"));
+        assertThat(props)
+                .containsEntry("nl2sql.connection", "uat")
+                .containsEntry("nl2sql.connections.uat.name", "UAT")
+                .containsEntry("nl2sql.connections.uat.environment", "uat")
+                .containsEntry("nl2sql.connections.uat.db.host", "uat-db")
+                .containsEntry("nl2sql.connections.uat.db.ssh.host", "bastion")
+                .containsEntry("nl2sql.connections.uat.db.ssh.private-key", "~/.ssh/id")
+                .containsEntry("nl2sql.connections.eu-prod.db.type", "postgres")
+                .hasSize(7);
     }
 }

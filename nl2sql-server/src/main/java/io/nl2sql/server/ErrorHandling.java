@@ -62,6 +62,11 @@ class ErrorHandling {
         return status(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
     }
 
+    @ExceptionHandler(io.nl2sql.core.UnknownConnectionException.class)
+    ResponseEntity<ErrorResponse> unknownConnection(io.nl2sql.core.UnknownConnectionException e) {
+        return status(HttpStatus.NOT_FOUND, e.getMessage());
+    }
+
     @ExceptionHandler(ConfigurationException.class)
     ResponseEntity<ErrorResponse> config(ConfigurationException e) {
         return status(HttpStatus.INTERNAL_SERVER_ERROR, e.getMessage());
