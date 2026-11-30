@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: nl2sql
-  version: 0.1.0
+  version: 0.3.0
   description: Ask a relational database questions in plain English. Generated SQL is validated (read-only SELECT on exposed tables) and run in a read-only transaction.
 components:
   securitySchemes:
