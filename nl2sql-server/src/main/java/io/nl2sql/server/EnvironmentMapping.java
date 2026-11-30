@@ -61,6 +61,8 @@ public final class EnvironmentMapping {
         ENV_TO_PROPERTY.put("NL2SQL_SEMANTICS_PATH", "nl2sql.semantics-path");
         ENV_TO_PROPERTY.put("NL2SQL_EXAMPLES_PATH", "nl2sql.examples-path");
         ENV_TO_PROPERTY.put("NL2SQL_EXTRA_INSTRUCTIONS", "nl2sql.extra-instructions");
+        // named connections: NL2SQL_CONNECTION picks the default; NL2SQL_CONNECTIONS_<ID>_* are mapped in toProperties
+        ENV_TO_PROPERTY.put("NL2SQL_CONNECTION", "nl2sql.connection");
         // server
         ENV_TO_PROPERTY.put("NL2SQL_SERVER_API_KEY", "nl2sql.server.api-key");
         ENV_TO_PROPERTY.put("NL2SQL_SERVER_HOST", "server.address");
@@ -77,7 +79,42 @@ public final class EnvironmentMapping {
             String value = env.get(var);
             if (value != null && !value.isBlank()) out.put(property, value.strip());
         });
+        new java.util.TreeMap<>(env).forEach((var, value) -> {
+            String property = connectionProperty(var);
+            if (property != null && value != null && !value.isBlank()) out.put(property, value.strip());
+        });
         return out;
+    }
+
+    private static final String CONNECTIONS = "NL2SQL_CONNECTIONS_";
+
+    /**
+     * {@code NL2SQL_CONNECTIONS_UAT_DB_HOST} -> {@code nl2sql.connections.uat.db.host}: every database variable
+     * above (NL2SQL_DB_*, NL2SQL_DB_SSH_*, NL2SQL_INCLUDE_TABLES, ...) with {@code CONNECTIONS_<ID>_} after
+     * {@code NL2SQL_}, plus {@code _NAME} and {@code _ENVIRONMENT}. Ids are lower-cased; '_' in an id becomes '-'.
+     */
+    static String connectionProperty(String var) {
+        if (var == null || !var.startsWith(CONNECTIONS)) return null;
+        String rest = var.substring(CONNECTIONS.length());
+        String best = null;
+        String bestProperty = null;
+        for (Map.Entry<String, String> e : ENV_TO_PROPERTY.entrySet()) {
+            if (!e.getValue().startsWith("nl2sql.db.")) continue;
+            String suffix = "_" + e.getKey().substring("NL2SQL_".length());
+            if (rest.endsWith(suffix) && rest.length() > suffix.length() && (best == null || suffix.length() > best.length())) {
+                best = suffix;
+                bestProperty = e.getValue().substring("nl2sql.".length());
+            }
+        }
+        for (String own : new String[]{"_NAME", "_ENVIRONMENT"}) {
+            if (best == null && rest.endsWith(own) && rest.length() > own.length()) {
+                best = own;
+                bestProperty = own.substring(1).toLowerCase(java.util.Locale.ROOT);
+            }
+        }
+        if (best == null) return null;
+        String id = rest.substring(0, rest.length() - best.length()).toLowerCase(java.util.Locale.ROOT).replace('_', '-');
+        return "nl2sql.connections." + id + "." + bestProperty;
     }
 
     /** Copy them into system properties, without overriding -D options given on the command line. */

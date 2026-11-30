@@ -227,6 +227,55 @@ MySQL/MariaDB the whole structure takes three `information_schema` queries whate
 values take one query per table. With 40 tables behind a bastion with 100 ms delay that is about 44 queries instead of
 about 380.
 
+### Several environments: named connections (Test, UAT, Prod, ...)
+
+Keep one connection per environment in the same `nl2sql.properties` and pick one per request. Each connection has its
+own database and SSH tunnel settings (everything under `nl2sql.db.*`, written as `nl2sql.connections.<id>.db.*`);
+the LLM, guardrails, summary and knowledge files are shared.
+
+```properties
+nl2sql.connections.test.name=Test
+nl2sql.connections.test.environment=test
+nl2sql.connections.test.db.type=postgres
+nl2sql.connections.test.db.host=test-db.internal
+nl2sql.connections.test.db.name=erp
+
+nl2sql.connections.uat.name=UAT
+nl2sql.connections.uat.environment=uat
+nl2sql.connections.uat.db.type=postgres
+nl2sql.connections.uat.db.host=10.0.3.17
+nl2sql.connections.uat.db.name=erp
+nl2sql.connections.uat.db.ssh.host=bastion-uat.example.com
+nl2sql.connections.uat.db.ssh.username=tunnel
+nl2sql.connections.uat.db.ssh.private-key=~/.ssh/id_ed25519
+
+nl2sql.connections.prod.name=Production
+nl2sql.connections.prod.environment=prod
+nl2sql.connections.prod.db.type=postgres
+nl2sql.connections.prod.db.host=10.9.0.5
+nl2sql.connections.prod.db.name=erp
+
+# the one used when a request names none
+nl2sql.connection=uat
+```
+
+- `environment` is one of `dev`, `test`, `uat`, `staging`, `prod`, `other`; it is returned by the API so screens can
+  mark production clearly.
+- The default connection is `nl2sql.connection` (id or name). Without it, the top-level `nl2sql.db.*` settings are
+  the default when set, otherwise the first connection.
+- REST: add `?connection=uat` (id or name) or the header `X-NL2SQL-Connection: uat` to any `/v1/...` call.
+  `GET /v1/connections` lists them (no hosts or credentials). An unknown name returns 404.
+- Environment variables: `NL2SQL_CONNECTION=uat`, and `NL2SQL_CONNECTIONS_<ID>_` followed by the usual name without
+  `NL2SQL_`: `NL2SQL_CONNECTIONS_UAT_DB_HOST`, `NL2SQL_CONNECTIONS_UAT_DB_PASSWORD`,
+  `NL2SQL_CONNECTIONS_UAT_DB_SSH_HOST`, `NL2SQL_CONNECTIONS_UAT_NAME`, `NL2SQL_CONNECTIONS_UAT_ENVIRONMENT`.
+  Ids are lower-cased and `_` in an id becomes `-` (`NL2SQL_CONNECTIONS_EU_PROD_DB_HOST` is connection `eu-prod`).
+  Keep passwords in environment variables rather than the file.
+- Each connection opens on its first use and stays open; a broken Prod connection does not stop Test from working.
+- Library: `Nl2SqlEngines.create(settings)` then `engines.engine("uat").ask(...)`; `engines.engine()` is the default.
+  The Spring Boot starter still provides one `Nl2SqlEngine` (the top-level `nl2sql.db.*`).
+- Few-shot examples (`nl2sql.examples-path`) are shared by all connections, so store only examples that hold for every
+  environment's schema.
+
 ### Semantics file (optional)
 
 ```json
@@ -259,7 +308,8 @@ The full contract is served at `GET /openapi.yaml`.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/health` | Liveness (no key needed) |
-| GET | `/v1/info` | Database, type, schema, table count, version |
+| GET | `/v1/connections` | Named connections (id, name, environment) and the default |
+| GET | `/v1/info` | Database, type, schema, table count, version, connection |
 | GET | `/v1/schema` | Tables and columns visible to the model |
 | POST | `/v1/schema/refresh` | Re-read the schema |
 | POST | `/v1/ask` | `{"question": "...", "history": [{"question": "...", "sql": "..."}]}` → SQL + rows |
@@ -269,6 +319,9 @@ The full contract is served at `GET /openapi.yaml`.
 If a question is ambiguous, `clarification` holds a question for the user; send the answer back as a new question
 with the earlier turn in `history`. If the model cannot produce valid SQL after its correction attempts, `error`
 explains why (HTTP 200). Failures reaching the LLM return 502, and an unreadable database returns 503.
+
+Every `/v1/...` call takes `?connection=<id or name>` (or the `X-NL2SQL-Connection` header) to use one of the
+[named connections](#several-environments-named-connections-test-uat-prod-); without it the default is used.
 
 ## Safety
 

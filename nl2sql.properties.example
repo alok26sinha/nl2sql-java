@@ -70,6 +70,26 @@ nl2sql.db.username=nl2sql_reader
 # env: NL2SQL_DB_SSH_KEEP_ALIVE  (seconds; 0 = off)
 # nl2sql.db.ssh.keep-alive-seconds=30
 
+# ---- Named connections: one per environment (optional) ------------------------------------------
+# Same keys as nl2sql.db.* (SSH included) under nl2sql.connections.<id>.db.*; pick one per request with
+# ?connection=<id> or the X-NL2SQL-Connection header. environment: dev | test | uat | staging | prod | other
+# env: NL2SQL_CONNECTIONS_<ID>_NAME, NL2SQL_CONNECTIONS_<ID>_ENVIRONMENT, NL2SQL_CONNECTIONS_<ID>_DB_HOST, ...
+# nl2sql.connections.uat.name=UAT
+# nl2sql.connections.uat.environment=uat
+# nl2sql.connections.uat.db.type=postgres
+# nl2sql.connections.uat.db.host=10.0.3.17
+# nl2sql.connections.uat.db.name=erp
+# nl2sql.connections.uat.db.username=nl2sql_reader
+# nl2sql.connections.uat.db.ssh.host=bastion-uat.example.com
+# nl2sql.connections.prod.name=Production
+# nl2sql.connections.prod.environment=prod
+# nl2sql.connections.prod.db.type=postgres
+# nl2sql.connections.prod.db.host=10.9.0.5
+# nl2sql.connections.prod.db.name=erp
+# The connection used when a request names none (id or name). Default: nl2sql.db.* if set, else the first one.
+# env: NL2SQL_CONNECTION
+# nl2sql.connection=uat
+
 # ---- LLM -----------------------------------------------------------------------------------------
 # openai (any OpenAI-compatible API: OpenAI, Azure OpenAI, Groq, Ollama, vLLM, LiteLLM...) | anthropic
 # env: NL2SQL_LLM_PROVIDER

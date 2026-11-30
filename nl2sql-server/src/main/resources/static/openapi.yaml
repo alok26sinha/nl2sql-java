@@ -6,7 +6,21 @@ info:
 components:
   securitySchemes:
     apiKey: {type: apiKey, in: header, name: X-API-Key}
+  parameters:
+    connection:
+      name: connection
+      in: query
+      required: false
+      description: Id or name of a named connection (nl2sql.connections.<id>), e.g. uat or prod. Defaults to nl2sql.connection. The X-NL2SQL-Connection header works too.
+      schema: {type: string}
   schemas:
+    Connection:
+      type: object
+      properties:
+        id: {type: string, example: uat}
+        name: {type: string, example: UAT}
+        environment: {type: string, enum: [dev, test, uat, staging, prod, other]}
+        default: {type: boolean}
     Turn:
       type: object
       properties: {question: {type: string}, sql: {type: string}}
@@ -14,7 +28,7 @@ components:
       type: object
       required: [question]
       properties:
-        question: {type: string, maxLength: 4000, example: Which carriers had the most late deliveries last quarter?}
+        question: {type: string, maxLength: 4000, example: 'Which carriers had the most late deliveries last quarter?'}
         history: {type: array, items: {$ref: '#/components/schemas/Turn'}, description: Earlier questions and their SQL, for follow-ups}
     GenerateResponse:
       type: object
@@ -48,36 +62,50 @@ paths:
       security: []
       summary: Liveness check (no key needed)
       responses: {'200': {description: OK}}
+  /v1/connections:
+    get:
+      summary: The named connections (Test, UAT, Prod, ...) and which one is the default
+      responses:
+        '200':
+          description: OK
+          content: {application/json: {schema: {type: object, properties: {default: {type: string, nullable: true}, connections: {type: array, items: {$ref: '#/components/schemas/Connection'}}}}}}
   /v1/info:
     get:
-      summary: Database name, type, schema and table count
-      responses: {'200': {description: OK}, '401': {description: Missing or wrong X-API-Key}}
+      summary: Database name, type, schema and table count, plus the connection used
+      parameters: [{$ref: '#/components/parameters/connection'}]
+      responses: {'200': {description: OK}, '401': {description: Missing or wrong X-API-Key}, '404': {description: No such connection}}
   /v1/schema:
     get:
       summary: The tables and columns the model can see
+      parameters: [{$ref: '#/components/parameters/connection'}]
       responses: {'200': {description: OK}}
   /v1/schema/refresh:
     post:
       summary: Re-read the schema after database changes
+      parameters: [{$ref: '#/components/parameters/connection'}]
       responses: {'200': {description: OK}}
   /v1/ask:
     post:
       summary: Question -> SQL -> rows
+      parameters: [{$ref: '#/components/parameters/connection'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AskRequest'}}}}
       responses:
         '200': {description: Answer, clarification request, or an error the model could not correct, content: {application/json: {schema: {$ref: '#/components/schemas/AskResponse'}}}}
         '400': {description: Bad request, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+        '404': {description: No such connection, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
         '502': {description: The LLM call failed, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
         '503': {description: The database could not be read, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
   /v1/generate:
     post:
       summary: Question -> validated SQL (not run)
+      parameters: [{$ref: '#/components/parameters/connection'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AskRequest'}}}}
       responses:
         '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/GenerateResponse'}}}}
   /v1/examples:
     post:
       summary: Store a verified question/SQL pair used as a few-shot example
+      parameters: [{$ref: '#/components/parameters/connection'}]
       requestBody:
         required: true
         content: {application/json: {schema: {type: object, required: [question, sql], properties: {question: {type: string}, sql: {type: string}}}}}

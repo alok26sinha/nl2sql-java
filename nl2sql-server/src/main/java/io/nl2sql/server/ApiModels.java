@@ -1,5 +1,7 @@
 package io.nl2sql.server;
 
+import java.util.Map;
+
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.nl2sql.core.QueryResult;
 import io.nl2sql.core.prompt.Turn;
@@ -69,7 +71,19 @@ final class ApiModels {
             @JsonProperty("database_type") String databaseType,
             String schema,
             int tables,
-            String version) {
+            String version,
+            Map<String, Object> connection) {
+    }
+
+    /** {id, name, environment, default} of a named connection; null for the top-level nl2sql.db settings. */
+    static Map<String, Object> connection(io.nl2sql.core.Nl2SqlEngines.ConnectionInfo c) {
+        if (c == null) return null;
+        Map<String, Object> m = new java.util.LinkedHashMap<>();
+        m.put("id", c.id());
+        m.put("name", c.name());
+        m.put("environment", c.environment());
+        m.put("default", c.isDefault());
+        return m;
     }
 
     record ErrorResponse(String error) {
